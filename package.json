@@ -1,6 +1,6 @@
 {
   "name": "@cartiqo/discord-transcript",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Generate beautiful, self-contained HTML transcripts of Discord channels, rendered with Discord's own message components.",
   "keywords": [
     "discord",
