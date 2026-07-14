@@ -1,0 +1,60 @@
+{
+  "name": "@cartiqo/discord-transcript",
+  "version": "0.1.0",
+  "description": "Generate beautiful, self-contained HTML transcripts of Discord channels, rendered with Discord's own message components.",
+  "keywords": [
+    "discord",
+    "transcript",
+    "chat-exporter",
+    "html",
+    "tickets",
+    "discord-components",
+    "discord.js"
+  ],
+  "license": "MIT",
+  "author": "CARTIQO",
+  "homepage": "https://github.com/cartiqoframework/discord-transcript#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cartiqoframework/discord-transcript.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cartiqoframework/discord-transcript/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@skyra/discord-components-core": "^4.0.2"
+  },
+  "devDependencies": {
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
