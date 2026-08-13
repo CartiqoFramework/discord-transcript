@@ -114,6 +114,24 @@ export interface RenderOptions {
   footerCredit?: boolean;
   /** Override the `@skyra/discord-components-core` version loaded from the CDN. */
   componentsVersion?: string;
+  /**
+   * Also write a plain-HTML copy of the conversation, shown only if the web
+   * components never load. Defaults to `true`.
+   *
+   * ⚠️ Without this, a transcript is only as durable as a CDN request. The
+   * Discord components carry the author, timestamp and role colour as
+   * ATTRIBUTES — so when `<discord-message>` never upgrades, the browser
+   * renders an unknown inline element and every one of those disappears. What
+   * is left is the message text, unattributed and run together in one block:
+   * exactly the parts of a support record that are worth nothing without a name
+   * against them.
+   *
+   * The swap is pure CSS (`:defined`), so it needs no script of its own and
+   * works when JavaScript is off entirely. It costs roughly double the file
+   * size. Turn it off if the transcript is being served somewhere you control
+   * the availability of the components.
+   */
+  offlineFallback?: boolean;
 }
 
 const asDate = (value: string | Date | undefined): Date | null => {
@@ -148,16 +166,23 @@ const humanSize = (bytes?: number): string => {
   return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
 };
 
+/**
+ * One attachment, as a child of `<discord-attachments>`.
+ *
+ * ⚠️ No `slot` attribute here. `<discord-attachments>` has a DEFAULT slot only,
+ * so a child marked `slot="attachments"` is assigned to a slot that does not
+ * exist and is never rendered — silently, with no error anywhere. The wrapper
+ * carries that attribute (it is the one being slotted into the message); its
+ * children must not repeat it.
+ */
 function renderAttachment(a: TranscriptAttachment): string {
   const url = escapeAttr(a.url);
   if (isImage(a)) {
     const dims = a.width && a.height ? ` width="${a.width}" height="${a.height}"` : "";
-    return `<discord-attachment slot="attachments" url="${url}" alt="${escapeAttr(
-      a.name ?? "attachment",
-    )}"${dims}></discord-attachment>`;
+    return `<discord-attachment url="${url}" alt="${escapeAttr(a.name ?? "attachment")}"${dims}></discord-attachment>`;
   }
   const label = `${escapeHtml(a.name ?? "attachment")}${a.size ? ` — ${humanSize(a.size)}` : ""}`;
-  return `<a slot="attachments" class="dt-file" href="${url}" target="_blank" rel="noreferrer noopener">📎 ${label}</a>`;
+  return `<a class="dt-file" href="${url}" target="_blank" rel="noreferrer noopener">📎 ${label}</a>`;
 }
 
 function renderEmbed(embed: TranscriptEmbed): string {
@@ -245,6 +270,70 @@ function renderMessage(msg: TranscriptMessage): string {
   return `<discord-message ${attrs.join(" ")}>${body.join("")}</discord-message>`;
 }
 
+/**
+ * The same message in plain HTML, for when the components never arrive.
+ *
+ * Deliberately not a second attempt at looking like Discord — it is a readable
+ * record, and trying to reproduce the chat UI in a fallback is how the fallback
+ * ends up costing more than the thing it backs up. Everything that carries
+ * MEANING is here: who, when, what, what they replied to, what they attached.
+ */
+function renderFallbackMessage(msg: TranscriptMessage): string {
+  const a = msg.author;
+  const avatar = a.avatarURL
+    ? `<img class="dt-fb-avatar" src="${escapeAttr(a.avatarURL)}" alt="">`
+    : `<div class="dt-fb-avatar dt-fb-blank"></div>`;
+
+  const name = a.color
+    ? `<span class="dt-fb-name" style="color:${escapeAttr(a.color)}">${escapeHtml(a.name)}</span>`
+    : `<span class="dt-fb-name">${escapeHtml(a.name)}</span>`;
+
+  const tag = a.bot || a.verified ? `<span class="dt-fb-bot">BOT</span>` : "";
+  const ts = fmtTimestamp(msg.timestamp);
+  const edited = msg.edited ? `<span class="dt-fb-edited">(edited)</span>` : "";
+
+  const parts: string[] = [];
+
+  if (msg.reply) {
+    parts.push(
+      `<div class="dt-fb-reply">↪ <b>${escapeHtml(msg.reply.author)}</b>: ${renderMarkdown(
+        msg.reply.content ?? "",
+      )}</div>`,
+    );
+  }
+  if (msg.content) parts.push(`<div class="dt-fb-content">${renderMarkdown(msg.content)}</div>`);
+
+  for (const embed of msg.embeds ?? []) {
+    const rows: string[] = [];
+    if (embed.authorName) rows.push(`<div class="dt-fb-embed-author">${escapeHtml(embed.authorName)}</div>`);
+    if (embed.title) rows.push(`<div class="dt-fb-embed-title">${escapeHtml(embed.title)}</div>`);
+    if (embed.description) rows.push(`<div>${renderMarkdown(embed.description)}</div>`);
+    for (const f of embed.fields ?? []) {
+      rows.push(`<div class="dt-fb-field"><b>${escapeHtml(f.name)}</b><br>${renderMarkdown(f.value)}</div>`);
+    }
+    if (embed.footerText) rows.push(`<div class="dt-fb-embed-footer">${escapeHtml(embed.footerText)}</div>`);
+    const accent = embed.color ? ` style="border-left-color:${escapeAttr(embed.color)}"` : "";
+    parts.push(`<div class="dt-fb-embed"${accent}>${rows.join("")}</div>`);
+  }
+
+  for (const att of msg.attachments ?? []) {
+    const label = `${escapeHtml(att.name ?? "attachment")}${att.size ? ` — ${humanSize(att.size)}` : ""}`;
+    parts.push(
+      `<div><a class="dt-file" href="${escapeAttr(att.url)}" target="_blank" rel="noreferrer noopener">📎 ${label}</a></div>`,
+    );
+  }
+
+  if (msg.reactions?.length) {
+    const list = msg.reactions.map((r) => `${escapeHtml(r.emoji)} ${Math.max(1, r.count)}`).join("  ");
+    parts.push(`<div class="dt-fb-reactions">${list}</div>`);
+  }
+
+  return `<div class="dt-fb-msg">${avatar}<div class="dt-fb-body">
+  <div class="dt-fb-head">${name}${tag}<span class="dt-fb-time">${escapeHtml(ts)}</span>${edited}</div>
+  ${parts.join("")}
+</div></div>`;
+}
+
 // Styling for the page chrome around the Discord components (which style
 // themselves). Kept minimal and theme-aware.
 const STYLES = `
@@ -276,6 +365,35 @@ code.dt-code { background: #1e1f22; border-radius: 4px; padding: 1px 4px; font-f
 .dt-footer { text-align: center; margin-top: 32px; font-size: 12px; color: #949ba4; }
 .dt-footer a { color: #949ba4; }
 .dt-empty { text-align: center; padding: 48px 0; color: #949ba4; }
+
+/* The offline swap. Both directions are pure CSS: the components stay hidden
+   until they upgrade, and the fallback disappears the moment they do — so the
+   two are never on screen together, with or without JavaScript. */
+discord-messages:not(:defined) { display: none; }
+discord-messages:defined + .dt-fallback { display: none; }
+.dt-fb-note { padding: 10px 14px; margin-bottom: 14px; border-radius: 8px; font-size: 13px;
+  background: #3f3221; color: #f0b232; border: 1px solid #5c4a2d; }
+body.dt-light .dt-fb-note { background: #fdf3d8; color: #8a6100; border-color: #e8d7a8; }
+.dt-fb-msg { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid #3f4147; }
+body.dt-light .dt-fb-msg { border-top-color: #e3e5e8; }
+.dt-fb-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; }
+.dt-fb-blank { background: #4e5058; }
+.dt-fb-body { min-width: 0; flex: 1; }
+.dt-fb-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dt-fb-name { font-weight: 600; color: #f2f3f5; }
+body.dt-light .dt-fb-name { color: #060607; }
+.dt-fb-bot { font-size: 10px; font-weight: 700; background: #5865f2; color: #fff; border-radius: 3px; padding: 1px 4px; }
+.dt-fb-time, .dt-fb-edited { font-size: 12px; color: #949ba4; }
+.dt-fb-content { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.dt-fb-reply { font-size: 13px; color: #b5bac1; border-left: 2px solid #4e5058; padding-left: 8px; margin-bottom: 4px; }
+.dt-fb-embed { border-left: 4px solid #5865f2; background: #2b2d31; border-radius: 4px;
+  padding: 8px 12px; margin-top: 6px; font-size: 14px; }
+body.dt-light .dt-fb-embed { background: #f2f3f5; }
+.dt-fb-embed-author { font-size: 13px; font-weight: 600; }
+.dt-fb-embed-title { font-weight: 600; margin-bottom: 2px; }
+.dt-fb-embed-footer { font-size: 12px; color: #949ba4; margin-top: 6px; }
+.dt-fb-field { margin-top: 6px; }
+.dt-fb-reactions { font-size: 13px; color: #b5bac1; margin-top: 4px; }
 `.trim();
 
 /**
@@ -303,6 +421,7 @@ export function renderTranscript(options: RenderOptions): string {
     light = false,
     footerCredit = true,
     componentsVersion = COMPONENTS_VERSION,
+    offlineFallback = true,
   } = options;
 
   const docTitle = options.title ?? (channel?.name ? `#${channel.name}` : "Discord transcript");
@@ -325,8 +444,22 @@ export function renderTranscript(options: RenderOptions): string {
     </div>
   </div>`;
 
+  /**
+   * The fallback is the NEXT SIBLING of `<discord-messages>`, which is what
+   * makes the `:defined +` rule above work. Keep them adjacent.
+   */
+  const fallback =
+    offlineFallback && messages.length
+      ? `<div class="dt-fallback">
+  <div class="dt-fb-note">Showing a plain copy of this transcript — the Discord message components could not be loaded.</div>
+  ${messages.map(renderFallbackMessage).join("")}
+</div>`
+      : "";
+
   const body = messages.length
-    ? `<discord-messages${light ? " light-theme" : ""}>${messages.map(renderMessage).join("")}</discord-messages>`
+    ? `<discord-messages${light ? " light-theme" : ""}>${messages
+        .map(renderMessage)
+        .join("")}</discord-messages>${fallback}`
     : `<div class="dt-empty">No messages in this channel.</div>`;
 
   const footer = footerCredit

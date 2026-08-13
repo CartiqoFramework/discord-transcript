@@ -116,6 +116,7 @@ const html = renderTranscript({ channel: { name: channel.name }, messages });
 | `light`             | `boolean`           | `false`            | Use the light theme.                                     |
 | `footerCredit`      | `boolean`           | `true`             | Show a small footer credit.                              |
 | `componentsVersion` | `string`            | current            | Pin the components version loaded from the CDN.          |
+| `offlineFallback`   | `boolean`           | `true`             | Also write a plain-HTML copy, shown only if the components fail to load. |
 
 ### Markdown
 
@@ -127,9 +128,26 @@ HTML-escaped first, so raw message text can never inject markup.
 ### Rendering
 
 The output loads `@skyra/discord-components-core` from a CDN (jsDelivr) to render
-the message components, so opening the transcript needs a network connection the
+the message components, so the full Discord look needs a network connection the
 first time. The surrounding page chrome (header, code blocks, links) is styled
 inline and works offline.
+
+**The transcript stays readable when that request fails.** The Discord components
+carry the author, timestamp and role colour as *attributes*, so an element that
+never upgrades loses all three — leaving unattributed text in one block, which is
+worth very little as a record of a conversation. `renderTranscript` therefore
+also writes a plain-HTML copy of the same messages, hidden by CSS as soon as the
+components define themselves:
+
+```css
+discord-messages:not(:defined)   { display: none; }  /* wait for the upgrade */
+discord-messages:defined + .dt-fallback { display: none; }  /* then drop the copy */
+```
+
+Pure CSS, so it also covers JavaScript being disabled entirely, and the two are
+never visible at once. It roughly doubles the file size — pass
+`offlineFallback: false` if you are serving the components yourself and can
+guarantee they load.
 
 ## License
 
